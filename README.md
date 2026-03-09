@@ -1,6 +1,8 @@
 # RDF Knowledge Graph Text Chunking Pipeline
 
-This Python script implements a crucial step in building a Retrieval-Augmented Generation (RAG) system: transforming raw text data linked to a Knowledge Graph (KG) into discrete, semantically modeled text chunks. It processes semi-structured data (TSV) and outputs the results as an RDF graph in Turtle format.
+This Python script implements a key step in building a Retrieval-Augmented Generation (RAG) system: transforming raw text data linked to a Knowledge Graph (KG) into discrete, semantically modeled text chunks. 
+It processes semi-structured data (TSV) and outputs the results as an RDF graph in Turtle format, ready for import into GraphDB. 
+It is also useful for creating meaningful chunks from large documents for vector similarity search via OpenSearch or Elasticsearch using GraphDB connectors.
 
 ## Prerequisites
 

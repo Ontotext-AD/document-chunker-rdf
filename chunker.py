@@ -17,7 +17,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter, TokenTextSp
 # Default parameters for the RAG chunking process and file paths.
 CONFIG = {
     "FILENAME_INPUT": "otkg_texts_full.tsv",
-    "FILENAME_OUTPUT": "otkg_texts_chunks.ttl",
+    "FILENAME_OUTPUT": "result_docs_with_chunks.ttl",
     "CHUNK_SIZE": 1000,
     "CHUNK_OVERLAP": 250,
     "SPLITTING_STRATEGY": "RecursiveCharacterTextSplitter",
@@ -138,6 +138,59 @@ def process_and_chunk_data(documents: List[Dict[str, Any]], config: Dict[str, An
     return documents
 
 
+# --- RDF transformation (docs with chunks) ---
+# Creates an RDF structure for representing nested objects via the
+# Elasticsearch/OpenSearch connector, enabling vector similarity queries in GraphDB.
+
+def transform_to_rdf_docs_with_chunks(processed_documents: List[Dict[str, Any]],
+                                      config: Dict[str, Any] = CONFIG) -> str:
+    g = rdflib.Graph()
+    g.bind("schema", SCHEMA, override=True)
+    g.bind("xsd", XSD)
+
+    uri_col = config["COLUMN_NAME_URI"]
+    prop_col = config["COLUMN_NAME_PROP"]
+
+    for doc in processed_documents:
+        # 1. Get and clean identifiers from the document
+        original_uri_str = clean_uri_string(doc.get(uri_col))
+        original_prop_str = clean_uri_string(doc.get(prop_col))
+
+        # Skip documents with missing URI or no chunks
+        if not original_uri_str or not doc.get('chunks'):
+            continue
+
+        original_uri = URIRef(original_uri_str)
+        # Fall back to schema:text if no property URI is provided
+        original_prop = URIRef(original_prop_str) if original_prop_str else SCHEMA.text
+
+        # Register the document as a CreativeWork in the graph
+        g.add((original_uri, RDF.type, SCHEMA.CreativeWork))
+
+        # 2. Add triples for each chunk
+        for chunk_data in doc['chunks']:
+            chunk_text = chunk_data["chunk_text"]
+            chunk_index = chunk_data["chunk_index"]
+
+            # Create a blank node to represent the chunk
+            chunk_node = BNode()
+
+            # Link the document to its chunk
+            g.add((original_uri, SCHEMA.hasPart, chunk_node))
+
+            # Add chunk properties: type, text content, and position index
+            g.add((chunk_node, RDF.type, SCHEMA.Text))
+            g.add((chunk_node, SCHEMA.text, Literal(chunk_text)))
+            g.add((chunk_node, SCHEMA.position, Literal(chunk_index, datatype=XSD.integer)))
+
+            # Link the chunk back to its parent document and attach the source property
+            g.add((chunk_node, SCHEMA.isPartOf, original_uri))
+            g.add((chunk_node, SCHEMA.additionalProperty, original_prop))
+
+    # 3. Serialize the graph to Turtle format and return as string
+    return g.serialize(format="turtle")
+
+
 # --- RDF TRANSFORMATION ---
 def transform_to_rdf(processed_documents: List[Dict[str, Any]], config: Dict[str, Any] = CONFIG) -> str:
     """
@@ -213,8 +266,11 @@ if __name__ == "__main__":
     print(f"Processing and chunking data using {CONFIG['SPLITTING_STRATEGY']}...")
     processed_documents = process_and_chunk_data(raw_data)
 
+    # print(f"\nTransforming chunks to RDF using rdflib...")
+    # serialized_rdf = transform_to_rdf(processed_documents, CONFIG)
+
     print(f"\nTransforming chunks to RDF using rdflib...")
-    serialized_rdf = transform_to_rdf(processed_documents, CONFIG)
+    serialized_rdf = transform_to_rdf_docs_with_chunks(processed_documents, CONFIG)
 
     print(f"\nWriting chunks data to output TTL file {CONFIG['FILENAME_OUTPUT']}")
     write_ttl_file(serialized_rdf, CONFIG['FILENAME_OUTPUT'])
